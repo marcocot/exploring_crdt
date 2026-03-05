@@ -44,6 +44,7 @@ pub enum Message {
 }
 
 /// Serialize a message to a newline-delimited JSON string.
+#[must_use] 
 pub fn encode(msg: &Message) -> String {
     let mut s = serde_json::to_string(msg).expect("failed to serialize message");
     s.push('\n');

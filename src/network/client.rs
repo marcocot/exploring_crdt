@@ -17,9 +17,10 @@ use crate::crdt::rga::Rga;
 use crate::network::protocol::{self, Message};
 
 /// Run the interactive client, connecting to the given server address.
+#[allow(clippy::too_many_lines)]
 pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
     let socket = TcpStream::connect(addr).await?;
-    println!("Connected to server at {}", addr);
+    println!("Connected to server at {addr}");
 
     let (reader, writer) = socket.into_split();
     let mut reader = BufReader::new(reader);
@@ -31,7 +32,7 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
     let welcome = protocol::decode(line.trim())?;
     let replica_id = match welcome {
         Message::Welcome { replica_id } => {
-            println!("Assigned replica ID: {}", replica_id);
+            println!("Assigned replica ID: {replica_id}");
             replica_id
         }
         _ => return Err("Expected Welcome message".into()),
@@ -51,17 +52,19 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
             counter: remote_counter,
             rga_ops,
         } => {
-            let mut c = counter.lock().await;
-            c.merge(&remote_counter);
-            let mut r = rga.lock().await;
-            for op in &rga_ops {
-                r.apply(op);
-            }
-            println!(
-                "Synced state: counter={}, document=\"{}\"",
-                c.value(),
+            let counter_val = {
+                let mut c = counter.lock().await;
+                c.merge(&remote_counter);
+                c.value()
+            };
+            let text = {
+                let mut r = rga.lock().await;
+                for op in &rga_ops {
+                    r.apply(op);
+                }
                 r.text()
-            );
+            };
+            println!("Synced state: counter={counter_val}, document=\"{text}\"");
         }
         _ => return Err("Expected SyncState message".into()),
     }
@@ -87,27 +90,29 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
                         Ok(Message::CounterIncrement { replica_id }) => {
                             let mut c = counter_recv.lock().await;
                             c.increment(&replica_id);
+                            let val = c.value();
+                            drop(c);
                             println!(
-                                "\n[remote] Counter incremented by {}. Value: {}",
-                                replica_id,
-                                c.value()
+                                "\n[remote] Counter incremented by {replica_id}. Value: {val}"
                             );
                             print!("> ");
                         }
                         Ok(Message::TextOp(op)) => {
                             let mut r = rga_recv.lock().await;
                             r.apply(&op);
-                            println!("\n[remote] Text updated: \"{}\"", r.text());
+                            let text = r.text();
+                            drop(r);
+                            println!("\n[remote] Text updated: \"{text}\"");
                             print!("> ");
                         }
                         Ok(_) => {}
                         Err(e) => {
-                            eprintln!("\nFailed to decode message: {}", e);
+                            eprintln!("\nFailed to decode message: {e}");
                         }
                     }
                 }
                 Err(e) => {
-                    eprintln!("\nRead error: {}", e);
+                    eprintln!("\nRead error: {e}");
                     break;
                 }
             }
@@ -131,12 +136,11 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
 
     loop {
         eprint!("> ");
-        let input = match lines.next_line().await? {
-            Some(line) => line,
-            None => break,
+        let Some(input) = lines.next_line().await? else {
+            break;
         };
 
-        let parts: Vec<&str> = input.trim().split_whitespace().collect();
+        let parts: Vec<&str> = input.split_whitespace().collect();
         if parts.is_empty() {
             continue;
         }
@@ -147,19 +151,13 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
                     println!("Usage: insert <pos> <char>");
                     continue;
                 }
-                let pos: usize = match parts[1].parse() {
-                    Ok(p) => p,
-                    Err(_) => {
-                        println!("Invalid position");
-                        continue;
-                    }
+                let pos: usize = if let Ok(p) = parts[1].parse() { p } else {
+                    println!("Invalid position");
+                    continue;
                 };
-                let ch: char = match parts[2].chars().next() {
-                    Some(c) => c,
-                    None => {
-                        println!("Invalid character");
-                        continue;
-                    }
+                let ch: char = if let Some(c) = parts[2].chars().next() { c } else {
+                    println!("Invalid character");
+                    continue;
                 };
 
                 let mut r = rga.lock().await;
@@ -172,8 +170,7 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
                 drop(r);
 
                 let msg = protocol::encode(&Message::TextOp(op));
-                let mut w = writer.lock().await;
-                w.write_all(msg.as_bytes()).await?;
+                writer.lock().await.write_all(msg.as_bytes()).await?;
             }
 
             "delete" => {
@@ -181,12 +178,9 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
                     println!("Usage: delete <pos>");
                     continue;
                 }
-                let pos: usize = match parts[1].parse() {
-                    Ok(p) => p,
-                    Err(_) => {
-                        println!("Invalid position");
-                        continue;
-                    }
+                let pos: usize = if let Ok(p) = parts[1].parse() { p } else {
+                    println!("Invalid position");
+                    continue;
                 };
 
                 let mut r = rga.lock().await;
@@ -199,8 +193,7 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
                 drop(r);
 
                 let msg = protocol::encode(&Message::TextOp(op));
-                let mut w = writer.lock().await;
-                w.write_all(msg.as_bytes()).await?;
+                writer.lock().await.write_all(msg.as_bytes()).await?;
             }
 
             "incr" => {
@@ -212,18 +205,21 @@ pub async fn run(addr: &str) -> Result<(), Box<dyn std::error::Error>> {
                 let msg = protocol::encode(&Message::CounterIncrement {
                     replica_id: replica_id.clone(),
                 });
-                let mut w = writer.lock().await;
-                w.write_all(msg.as_bytes()).await?;
+                writer.lock().await.write_all(msg.as_bytes()).await?;
             }
 
             "text" => {
                 let r = rga.lock().await;
-                println!("Document: \"{}\" (length: {})", r.text(), r.len());
+                let (text, len) = (r.text(), r.len());
+                drop(r);
+                println!("Document: \"{text}\" (length: {len})");
             }
 
             "counter" => {
                 let c = counter.lock().await;
-                println!("Counter value: {}", c.value());
+                let val = c.value();
+                drop(c);
+                println!("Counter value: {val}");
             }
 
             "help" => {

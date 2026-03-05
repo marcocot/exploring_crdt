@@ -36,6 +36,7 @@ pub struct GCounter {
 
 impl GCounter {
     /// Create a new, empty G-Counter with value 0.
+    #[must_use] 
     pub fn new() -> Self {
         Self {
             counts: HashMap::new(),
@@ -51,6 +52,7 @@ impl GCounter {
     }
 
     /// Return the total counter value (sum of all replica counts).
+    #[must_use] 
     pub fn value(&self) -> u64 {
         self.counts.values().sum()
     }
@@ -60,7 +62,7 @@ impl GCounter {
     /// For each replica, we take the maximum of the two counts.
     /// This ensures convergence: after merging, both replicas
     /// agree on at least the highest observed count for every peer.
-    pub fn merge(&mut self, other: &GCounter) {
+    pub fn merge(&mut self, other: &Self) {
         for (replica_id, &count) in &other.counts {
             let entry = self.counts.entry(replica_id.clone()).or_insert(0);
             *entry = (*entry).max(count);
@@ -68,7 +70,8 @@ impl GCounter {
     }
 
     /// Return the internal state (for serialization / debugging).
-    pub fn counts(&self) -> &HashMap<ReplicaId, u64> {
+    #[must_use] 
+    pub const fn counts(&self) -> &HashMap<ReplicaId, u64> {
         &self.counts
     }
 }

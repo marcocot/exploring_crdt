@@ -52,6 +52,7 @@ pub struct OpId {
 }
 
 impl OpId {
+    #[must_use] 
     pub fn new(replica_id: &str, seq: u64) -> Self {
         Self {
             replica_id: replica_id.to_string(),
@@ -60,7 +61,7 @@ impl OpId {
     }
 }
 
-/// Ordering for tie-breaking: higher seq wins; if equal, higher replica_id wins.
+/// Ordering for tie-breaking: higher seq wins; if equal, higher `replica_id` wins.
 impl PartialOrd for OpId {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
@@ -112,6 +113,7 @@ pub struct Rga {
 
 impl Rga {
     /// Create a new, empty RGA for the given replica.
+    #[must_use] 
     pub fn new(replica_id: &str) -> Self {
         Self {
             nodes: Vec::new(),
@@ -121,6 +123,7 @@ impl Rga {
     }
 
     /// Return the current visible text.
+    #[must_use] 
     pub fn text(&self) -> String {
         self.nodes
             .iter()
@@ -130,16 +133,18 @@ impl Rga {
     }
 
     /// Return the number of visible characters.
+    #[must_use] 
     pub fn len(&self) -> usize {
         self.nodes.iter().filter(|n| n.visible).count()
     }
 
     /// Return whether the document is empty (no visible characters).
+    #[must_use] 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Allocate a new unique OpId for this replica.
+    /// Allocate a new unique `OpId` for this replica.
     fn next_id(&mut self) -> OpId {
         let id = OpId::new(&self.replica_id, self.next_seq);
         self.next_seq += 1;
@@ -161,9 +166,9 @@ impl Rga {
         };
         let id = self.next_id();
         let op = RgaOp::Insert {
-            id: id.clone(),
+            id,
             ch,
-            after: after.clone(),
+            after,
         };
         self.apply(&op);
         op
@@ -183,6 +188,7 @@ impl Rga {
     ///
     /// This is the core of the CRDT: applying the same set of operations
     /// in any order will always produce the same document.
+    #[allow(clippy::suspicious_operation_groupings)]
     pub fn apply(&mut self, op: &RgaOp) {
         match op {
             RgaOp::Insert { id, ch, after } => {
@@ -203,7 +209,7 @@ impl Rga {
                     after: after.clone(),
                 };
 
-                let insert_pos = self.find_insert_position(after, id);
+                let insert_pos = self.find_insert_position(after.as_ref(), id);
                 self.nodes.insert(insert_pos, node);
             }
             RgaOp::Delete { id } => {
@@ -220,32 +226,28 @@ impl Rga {
     /// The algorithm:
     /// 1. Find the position of the `after` node (or start at 0 if `after` is None).
     /// 2. Skip past that node.
-    /// 3. Skip past any existing children of `after` that have a *higher* OpId
+    /// 3. Skip past any existing children of `after` that have a *higher* `OpId`
     ///    (they should appear before us due to descending tie-breaking).
     /// 4. Insert at that position.
-    fn find_insert_position(&self, after: &Option<OpId>, new_id: &OpId) -> usize {
-        let start = match after {
-            None => 0,
-            Some(after_id) => {
-                self.nodes
-                    .iter()
-                    .position(|n| n.id == *after_id)
-                    .map(|p| p + 1)
-                    .unwrap_or(0)
-            }
-        };
+    fn find_insert_position(&self, after: Option<&OpId>, new_id: &OpId) -> usize {
+        let start = after.map_or(0, |after_id| {
+            self.nodes
+                .iter()
+                .position(|n| n.id == *after_id)
+                .map_or(0, |p| p + 1)
+        });
 
         // Skip past sibling nodes (same parent) that have higher IDs
         let mut pos = start;
         while pos < self.nodes.len() {
             let sibling = &self.nodes[pos];
             // Only consider nodes that are siblings (share the same parent)
-            if sibling.after == *after && sibling.id > *new_id {
+            if sibling.after.as_ref() == after && sibling.id > *new_id {
                 pos += 1;
-            } else if sibling.after == *after && sibling.id < *new_id {
+            } else if sibling.after.as_ref() == after && sibling.id < *new_id {
                 // We found a sibling with a lower ID — insert before it
                 break;
-            } else if sibling.after != *after && after.is_some() {
+            } else if sibling.after.as_ref() != after && after.is_some() {
                 // This node has a different parent; it might be a descendant
                 // of a sibling. We need to skip it to maintain tree ordering.
                 // Check if this node is a descendant of a sibling we already passed.
@@ -258,7 +260,7 @@ impl Rga {
         pos
     }
 
-    /// Get the OpId of the visible node at the given position.
+    /// Get the `OpId` of the visible node at the given position.
     fn visible_node_id_at(&self, pos: usize) -> Option<OpId> {
         self.nodes
             .iter()
@@ -270,6 +272,7 @@ impl Rga {
     /// Return all operations needed to reconstruct this document.
     ///
     /// Used for state synchronization when a new replica joins.
+    #[must_use] 
     pub fn to_ops(&self) -> Vec<RgaOp> {
         let mut ops: Vec<RgaOp> = self
             .nodes

@@ -11,8 +11,8 @@ use crdt_tutorial::network::server;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
-/// Helper: connect to the server and receive Welcome + SyncState.
-/// Returns (replica_id, reader, writer).
+/// Helper: connect to the server and receive Welcome + `SyncState`.
+/// Returns (`replica_id`, reader, writer).
 async fn connect_client(
     port: u16,
 ) -> (
@@ -20,7 +20,7 @@ async fn connect_client(
     tokio::io::BufReader<tokio::net::tcp::OwnedReadHalf>,
     tokio::net::tcp::OwnedWriteHalf,
 ) {
-    let socket = TcpStream::connect(format!("127.0.0.1:{}", port))
+    let socket = TcpStream::connect(format!("127.0.0.1:{port}"))
         .await
         .expect("failed to connect");
     let (reader, writer) = socket.into_split();
@@ -31,7 +31,7 @@ async fn connect_client(
     reader.read_line(&mut line).await.unwrap();
     let replica_id = match protocol::decode(line.trim()).unwrap() {
         Message::Welcome { replica_id } => replica_id,
-        other => panic!("Expected Welcome, got: {:?}", other),
+        other => panic!("Expected Welcome, got: {other:?}"),
     };
 
     // Read SyncState
@@ -39,7 +39,7 @@ async fn connect_client(
     reader.read_line(&mut line).await.unwrap();
     match protocol::decode(line.trim()).unwrap() {
         Message::SyncState { .. } => {}
-        other => panic!("Expected SyncState, got: {:?}", other),
+        other => panic!("Expected SyncState, got: {other:?}"),
     }
 
     (replica_id, reader, writer)
@@ -78,7 +78,7 @@ async fn test_two_clients_counter_convergence() {
         Message::CounterIncrement { replica_id } => {
             assert_eq!(replica_id, id_a);
         }
-        other => panic!("Expected CounterIncrement, got: {:?}", other),
+        other => panic!("Expected CounterIncrement, got: {other:?}"),
     }
 
     // Client B increments counter
@@ -93,7 +93,7 @@ async fn test_two_clients_counter_convergence() {
         Message::CounterIncrement { replica_id } => {
             assert_eq!(replica_id, id_b);
         }
-        other => panic!("Expected CounterIncrement, got: {:?}", other),
+        other => panic!("Expected CounterIncrement, got: {other:?}"),
     }
 
     // Both clients build their counters from operations
@@ -190,7 +190,7 @@ async fn test_new_client_receives_sync_state() {
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
     // Client B connects — should receive sync state
-    let socket = TcpStream::connect(format!("127.0.0.1:{}", port))
+    let socket = TcpStream::connect(format!("127.0.0.1:{port}"))
         .await
         .unwrap();
     let (reader, _writer) = socket.into_split();
@@ -201,7 +201,7 @@ async fn test_new_client_receives_sync_state() {
     reader.read_line(&mut line).await.unwrap();
     let id_b = match protocol::decode(line.trim()).unwrap() {
         Message::Welcome { replica_id } => replica_id,
-        other => panic!("Expected Welcome, got: {:?}", other),
+        other => panic!("Expected Welcome, got: {other:?}"),
     };
 
     // SyncState should include the counter and text op
@@ -219,7 +219,7 @@ async fn test_new_client_receives_sync_state() {
             }
             assert_eq!(rga_b.text(), "X");
         }
-        other => panic!("Expected SyncState, got: {:?}", other),
+        other => panic!("Expected SyncState, got: {other:?}"),
     }
 
     server_handle.abort();

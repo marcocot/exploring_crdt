@@ -29,7 +29,7 @@ struct ServerState {
     counter: GCounter,
     /// All RGA operations received so far (the operation log).
     rga_ops: Vec<RgaOp>,
-    /// Connected clients: replica_id -> sender channel.
+    /// Connected clients: `replica_id` -> sender channel.
     clients: HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>,
 }
 
@@ -37,8 +37,8 @@ struct ServerState {
 ///
 /// The server runs until the process is terminated.
 pub async fn run(port: u16) -> Result<(), Box<dyn std::error::Error>> {
-    let listener = TcpListener::bind(format!("127.0.0.1:{}", port)).await?;
-    println!("CRDT server listening on 127.0.0.1:{}", port);
+    let listener = TcpListener::bind(format!("127.0.0.1:{port}")).await?;
+    println!("CRDT server listening on 127.0.0.1:{port}");
 
     let state = Arc::new(Mutex::new(ServerState {
         next_client_id: 1,
@@ -49,12 +49,12 @@ pub async fn run(port: u16) -> Result<(), Box<dyn std::error::Error>> {
 
     loop {
         let (socket, addr) = listener.accept().await?;
-        println!("New connection from {}", addr);
+        println!("New connection from {addr}");
 
         let state = Arc::clone(&state);
         tokio::spawn(async move {
             if let Err(e) = handle_client(socket, state).await {
-                eprintln!("Client error: {}", e);
+                eprintln!("Client error: {e}");
             }
         });
     }
@@ -76,7 +76,7 @@ async fn handle_client(
         id
     };
 
-    println!("Assigned replica ID: {}", replica_id);
+    println!("Assigned replica ID: {replica_id}");
 
     // Send Welcome message
     let welcome = protocol::encode(&Message::Welcome {
@@ -161,13 +161,13 @@ async fn handle_client(
                 }
             }
             Err(e) => {
-                eprintln!("Failed to decode message from {}: {}", replica_id, e);
+                eprintln!("Failed to decode message from {replica_id}: {e}");
             }
         }
     }
 
     // Clean up
-    println!("Client {} disconnected", replica_id);
+    println!("Client {replica_id} disconnected");
     {
         let mut s = state.lock().await;
         s.clients.remove(&replica_id);
@@ -192,16 +192,11 @@ pub async fn start_test_server() -> (u16, tokio::task::JoinHandle<()>) {
     }));
 
     let handle = tokio::spawn(async move {
-        loop {
-            match listener.accept().await {
-                Ok((socket, _addr)) => {
-                    let state = Arc::clone(&state);
-                    tokio::spawn(async move {
-                        let _ = handle_client(socket, state).await;
-                    });
-                }
-                Err(_) => break,
-            }
+        while let Ok((socket, _addr)) = listener.accept().await {
+            let state = Arc::clone(&state);
+            tokio::spawn(async move {
+                let _ = handle_client(socket, state).await;
+            });
         }
     });
 
